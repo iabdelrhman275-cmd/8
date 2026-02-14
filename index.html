@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>تحدي الأساطير 5000 - نظام العباقرة 🌍</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700;900&display=swap" rel="stylesheet">
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <style>
+        :root { --main: #c0392b; --accent: #f1c40f; --dark: #0a0a0a; --win: #27ae60; --wrong: #e74c3c; --blue: #2980b9; }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Cairo', sans-serif; }
+        body { background: var(--dark); color: white; height: 100vh; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .container { width: 95%; max-width: 650px; background: #151515; padding: 25px; border-radius: 20px; border: 4px solid var(--main); text-align: center; max-height: 95vh; overflow-y: auto; position: relative; }
+        .screen { display: none; flex-direction: column; gap: 15px; }
+        .active { display: flex; }
+        .p-card { background: #000; padding: 10px; border-radius: 10px; border: 1px solid #333; display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+        .btn { padding: 15px; border-radius: 12px; border: none; cursor: pointer; font-weight: 900; font-size: 1.1rem; background: var(--main); color: white; transition: 0.3s; width: 100%; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        input { padding: 15px; border-radius: 10px; border: 2px solid #333; background: #000; color: #fff; text-align: center; font-size: 1.2rem; width: 100%; }
+        
+        /* تصميم الخيارات الاحترافي */
+        .opt { background: #222; padding: 12px; border-radius: 10px; cursor: pointer; border: 2px solid #444; margin: 5px 0; transition: 0.2s; position: relative; text-align: right; padding-right: 45px; font-weight: bold; }
+        .opt.selected { border-color: var(--accent); background: #333; }
+        .opt.correct { border-color: var(--win) !important; background: rgba(39, 174, 96, 0.2) !important; }
+        .opt.correct::after { content: "✓"; position: absolute; right: 15px; color: var(--win); font-size: 1.5rem; }
+        .opt.incorrect { border-color: var(--wrong) !important; background: rgba(231, 76, 60, 0.2) !important; }
+        .opt.incorrect::after { content: "✕"; position: absolute; right: 15px; color: var(--wrong); font-size: 1.5rem; }
+        
+        .q-img { width: 100%; max-height: 200px; object-fit: contain; border-radius: 10px; margin-bottom: 15px; background: #fff; padding: 5px; border: 3px solid var(--main); }
+        #timer-bar { width: 100%; height: 10px; background: #222; border-radius: 5px; overflow: hidden; }
+        #timer-fill { width: 100%; height: 100%; background: var(--accent); }
+        #countdown-box { font-size: 4rem; color: var(--accent); font-weight: 900; text-shadow: 0 0 15px var(--accent); }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div id="home" class="screen active">
+            <h1 style="color: var(--accent); font-size: 2.2rem;">تحدي الأساطير 5000 💀</h1>
+            <p style="color: #777;">بنك أسئلة ضخم - لا يتكرر</p>
+            <input type="text" id="p-name" placeholder="لقبك القتالي">
+            <button class="btn" onclick="initRoom('create')">إنشاء غرفة</button>
+            <div style="margin: 5px 0; color: #444;">--- أو ---</div>
+            <input type="text" id="join-code" placeholder="كود الغرفة">
+            <button class="btn" style="background:var(--blue)" onclick="initRoom('join')">دخول الغرفة</button>
+        </div>
+
+        <div id="lobby" class="screen">
+            <h2>كود الروم: <span id="display-code" style="color:var(--accent)">----</span></h2>
+            <div id="countdown-box"></div>
+            <div id="player-list" style="max-height: 200px; overflow-y: auto;"></div>
+            <button id="ready-toggle-btn" class="btn" style="background:var(--win)" onclick="toggleReady()">جاهز للتحدي 🛡️</button>
+        </div>
+
+        <div id="game" class="screen">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span id="q-counter" style="background: var(--main); padding: 4px 12px; border-radius: 15px; font-size: 0.8rem;">سؤال 1</span>
+                <span id="done-counter" style="background: #333; padding: 4px 12px; border-radius: 15px; font-size: 0.8rem;">الإجابات: 0/0</span>
+            </div>
+            <div id="timer-bar"><div id="timer-fill"></div></div>
+            <div id="question-area">
+                <img id="q-image" class="q-img" style="display:none;">
+                <h3 id="q-text" style="font-size: 1.2rem; margin: 10px 0;"></h3>
+            </div>
+            <div id="options"></div>
+            <button id="submit-btn" class="btn" style="background:var(--win); margin-top:10px;" onclick="submitAnswer()" disabled>إرسال الإجابة</button>
+        </div>
+
+        <div id="result" class="screen">
+            <h1 style="color: var(--accent);">الترتيب النهائي 🏆</h1>
+            <div id="leaderboard"></div>
+            <button class="btn" onclick="location.reload()">جولة جديدة بأسئلة مختلفة</button>
+        </div>
+    </div>
+
+<script>
+    // إعدادات الفايربيز (نفس روابطك)
+    const firebaseConfig = { databaseURL: "https://legendchallenge-37b76-default-rtdb.europe-west1.firebasedatabase.app" };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let myId = "p_" + Math.random().toString(36).substr(2, 5);
+    let roomCode, myName, myScore = 0, qIdx = -1, tempChoice = -1, amIReady = false;
+    let lobbyInterval;
+
+    // --- بنك الأسئلة العملاق (هنا تضع الـ 5000 سؤال) ---
+    const questionBank = [
+        {q: "أي دولة تمتلك علماً يحتوي على صورة خريطة الدولة؟", o: ["قبرص", "كوسوفو", "الخياران معاً", "لا توجد دولة"], c: 2},
+        {q: "ما هو الكيان السياسي الذي يمتلك علماً أزرق بـ 12 نجمة صفراء؟", o: ["الأمم المتحدة", "حلف الناتو", "الاتحاد الأوروبي", "مجلس التعاون"], c: 2},
+        {q: "ما هي الدولة الوحيدة التي يمر بها خط الاستواء ومدار الجدي؟", o: ["البرازيل", "أستراليا", "كينيا", "إندونيسيا"], c: 0},
+        {q: "ما هو العلم الوطني الوحيد الذي لا يحتوي على اللون الأحمر أو الأبيض أو الأزرق؟", o: ["جاميكا", "موريتانيا", "باكستان", "ليبيا القديم"], c: 0},
+        {q: "أي دولة في العالم تمتلك أكبر عدد من المناطق الزمنية (12 منطقة)؟", o: ["روسيا", "الولايات المتحدة", "فرنسا", "الصين"], c: 2},
+        {q: "ما هي عاصمة كازاخستان الحالية (تم تغيير اسمها عدة مرات)؟", o: ["آستانا", "ألماتي", "نور سلطان", "عشق آباد"], c: 0},
+        {q: "أي من هذه الدول تقع في قارتين (آسيا وأوروبا)؟", o: ["تركيا وروسيا فقط", "مصر وتركيا", "روسيا وتركيا وكازاخستان", "جورجيا فقط"], c: 2},
+        {q: "دولة أفريقية كانت تُعرف سابقاً باسم 'بونتياك' أو 'أرض البنط'؟", o: ["إثيوبيا", "الصومال", "جيبوتي", "السودان"], c: 1},
+        {q: "ما هو أحدث اتحاد قاري تأسس في العالم؟", o: ["الاتحاد الأوروبي", "الاتحاد الأفريقي", "اتحاد دول أمريكا الجنوبية", "رابطة آسيان"], c: 2},
+        {q: "أي دولة تمتلك علمين مختلفين للوجه الأمامي والخلفي؟", o: ["الباراغواي", "الأوروغواي", "الفلبين", "مولدوفا"], c: 0},
+        // أضف آلاف الأسئلة هنا بنفس النمط...
+    ];
+
+    let currentSessionQuestions = [];
+
+    function initRoom(type) {
+        myName = document.getElementById('p-name').value;
+        if(!myName) return alert("اكتب لقبك أولاً!");
+        roomCode = (type === 'create') ? Math.floor(1000 + Math.random() * 9000).toString() : document.getElementById('join-code').value;
+        document.getElementById('display-code').innerText = roomCode;
+        showScreen('lobby');
+
+        const roomRef = db.ref('rooms/' + roomCode);
+        roomRef.child('players/' + myId).set({ name: myName, score: 0, answered: false, ready: false });
+        roomRef.child('players/' + myId).onDisconnect().remove();
+
+        roomRef.on('value', (snap) => {
+            const data = snap.val();
+            if(!data) return;
+            const playersArr = data.players ? Object.values(data.players) : [];
+            
+            document.getElementById('player-list').innerHTML = playersArr.map(p => `
+                <div class="p-card">
+                    <span>${p.name}</span>
+                    <span style="color:${p.ready?'#27ae60':'#666'}">${p.ready?'جاهز ✅':'انتظار'}</span>
+                </div>
+            `).join('');
+
+            const allReady = playersArr.length >= 2 && playersArr.every(p => p.ready);
+            
+            if(allReady && data.status !== 'playing') {
+                if(!data.startTime) {
+                    // اختيار 10 أسئلة عشوائية "فريدة" لهذا الجيم من البنك الكبير
+                    let randomIndices = [];
+                    while(randomIndices.length < 10 && randomIndices.length < questionBank.length) {
+                        let r = Math.floor(Math.random() * questionBank.length);
+                        if(!randomIndices.includes(r)) randomIndices.push(r);
+                    }
+                    roomRef.update({ startTime: Date.now() + 10000, questionOrder: randomIndices });
+                } else {
+                    startLobbyTimer(data.startTime, roomRef);
+                }
+            }
+
+            if(data.status === 'playing') {
+                clearInterval(lobbyInterval);
+                if(data.questionOrder) {
+                    currentSessionQuestions = data.questionOrder.map(idx => questionBank[idx]);
+                }
+                document.getElementById('done-counter').innerText = `الإجابات: ${playersArr.filter(p=>p.answered).length}/${playersArr.length}`;
+                if(data.currentQ !== qIdx) {
+                    qIdx = data.currentQ;
+                    loadQuestion();
+                }
+                // نقل الجميع للسؤال التالي إذا انتهى الكل
+                if(playersArr.every(p => p.answered) && playersArr.length > 0 && myId === Object.keys(data.players)[0]) {
+                    setTimeout(() => roomRef.update({ currentQ: qIdx + 1 }), 2500);
+                }
+                showScreen('game');
+            }
+        });
+    }
+
+    function startLobbyTimer(startTime, roomRef) {
+        clearInterval(lobbyInterval);
+        lobbyInterval = setInterval(() => {
+            let timeLeft = Math.round((startTime - Date.now()) / 1000);
+            document.getElementById('countdown-box').innerText = timeLeft > 0 ? timeLeft : "انطلق!";
+            if(timeLeft <= 0) {
+                clearInterval(lobbyInterval);
+                roomRef.update({ status: 'playing', currentQ: 0 });
+            }
+        }, 1000);
+    }
+
+    function toggleReady() {
+        amIReady = !amIReady;
+        db.ref('rooms/' + roomCode + '/players/' + myId).update({ ready: amIReady });
+        document.getElementById('ready-toggle-btn').innerText = amIReady ? "إلغاء الاستعداد" : "جاهز للتحدي 🛡️";
+    }
+
+    function loadQuestion() {
+        if(qIdx >= currentSessionQuestions.length) return showFinal();
+        tempChoice = -1;
+        db.ref('rooms/' + roomCode + '/players/' + myId).update({ answered: false });
+        
+        const q = currentSessionQuestions[qIdx];
+        document.getElementById('q-counter').innerText = `سؤال ${qIdx + 1} من 10`;
+        document.getElementById('q-text').innerText = q.q;
+        const imgTag = document.getElementById('q-image');
+        if(q.img) { imgTag.src = q.img; imgTag.style.display = 'block'; } else { imgTag.style.display = 'none'; }
+        
+        document.getElementById('submit-btn').disabled = true;
+        document.getElementById('submit-btn').innerText = "إرسال الإجابة";
+        document.getElementById('options').innerHTML = q.o.map((o, i) => `
+            <div class="opt" id="opt-${i}" onclick="selectOpt(${i})">${o}</div>
+        `).join('');
+
+        const fill = document.getElementById('timer-fill');
+        fill.style.transition = 'none'; fill.style.width = '100%';
+        setTimeout(() => { fill.style.transition = 'width 15s linear'; fill.style.width = '0%'; }, 100);
+    }
+
+    function selectOpt(i) {
+        if(document.getElementById('submit-btn').innerText === "تم الإرسال") return;
+        tempChoice = i;
+        document.querySelectorAll('.opt').forEach(o => o.classList.remove('selected'));
+        document.getElementById('opt-'+i).classList.add('selected');
+        document.getElementById('submit-btn').disabled = false;
+    }
+
+    function submitAnswer() {
+        const correctIdx = currentSessionQuestions[qIdx].c;
+        document.querySelectorAll('.opt').forEach((el, idx) => {
+            if(idx === correctIdx) el.classList.add('correct');
+            if(idx === tempChoice && tempChoice !== correctIdx) el.classList.add('incorrect');
+        });
+        if(tempChoice === correctIdx) myScore += 100;
+        document.getElementById('submit-btn').disabled = true;
+        document.getElementById('submit-btn').innerText = "تم الإرسال";
+        db.ref('rooms/' + roomCode + '/players/' + myId).update({ score: myScore, answered: true });
+    }
+
+    function showFinal() {
+        showScreen('result');
+        db.ref('rooms/' + roomCode + '/players').once('value', snap => {
+            const players = Object.values(snap.val()).sort((a,b) => b.score - a.score);
+            document.getElementById('leaderboard').innerHTML = players.map((p, i) => `
+                <div class="p-card" style="border-color:${i===0?'var(--accent)':'#333'}">
+                    <span>${i+1}. ${p.name}</span>
+                    <span>${p.score} نقطة</span>
+                </div>
+            `).join('');
+        });
+    }
+
+    function showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+</script>
+</body>
+</html>
